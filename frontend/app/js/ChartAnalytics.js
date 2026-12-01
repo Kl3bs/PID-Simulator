@@ -16,17 +16,17 @@ window.ChartAnalytics = {
     isPaused: false,             // Permite inspecionar a curva sem perda de dados
     showToleranceBand: true,     // Exibe faixa ±2% de acomodação em torno do setpoint
     
-    // Configurações de cores alinhadas ao design system
+    // Configurações de cores alinhadas ao Telemetry Studio Design System
     colors: {
-        pv: '#00F2FE',           // Ciano vibrante
-        sp: '#FF5252',           // Carmim tracejado
-        p: '#FFB300',            // Âmbar
-        i: '#00E676',            // Esmeralda
-        d: '#E040FB',            // Roxo ultravioleta
-        theory: '#94A3B8',       // Cinza azulado
+        pv: '#22D3EE',           // Ciano elétrico
+        sp: '#FB7185',           // Coral/Rosa tracejado
+        p: '#FBBF24',            // Âmbar
+        i: '#34D399',            // Esmeralda
+        d: '#C084FC',            // Violeta
+        theory: '#94A3B8',       // Cinza ardósia
         disturbance: '#EF4444',  // Vermelho
-        bandLine: 'rgba(255, 82, 82, 0.4)',
-        bandFill: 'rgba(255, 82, 82, 0.07)'
+        bandLine: 'rgba(251, 113, 133, 0.42)',
+        bandFill: 'rgba(251, 113, 133, 0.07)'
     },
 
     /**
@@ -42,11 +42,12 @@ window.ChartAnalytics = {
                         label: 'Posição y(t)',
                         data: [],
                         borderColor: this.colors.pv,
-                        backgroundColor: 'rgba(0, 242, 254, 0.05)',
-                        borderWidth: 2.2,
+                        backgroundColor: 'rgba(34, 211, 238, 0.08)',
+                        fill: 'origin',
+                        borderWidth: 2.4,
                         yAxisID: 'y',
                         pointRadius: 0,
-                        tension: 0.1,
+                        tension: 0.14,
                         order: 1
                     },
                     {

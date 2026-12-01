@@ -1,87 +1,142 @@
-/* ===========================
-   MODAL DE RESULTADO — Dark Tech Theme
-=========================== */
+/* =====================================================================
+   MODAIS DO SISTEMA — TELEMETRY STUDIO DESIGN (v7)
+   ===================================================================== */
+
 .modal-overlay {
     position: fixed;
-    top: 0;
-    left: 0;
+    inset: 0;
     width: 100vw;
     height: 100vh;
-    background: rgba(0, 0, 0, 0.75);
-    backdrop-filter: blur(6px);
+    background: rgba(6, 9, 15, 0.78);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     display: flex;
     justify-content: center;
     align-items: center;
-    z-index: 1000;
+    z-index: 1500;
 }
 
 .modal-content {
     background: var(--bg-panel);
     border: 1px solid var(--border-accent);
-    padding: 28px;
+    padding: 28px 30px;
     border-radius: var(--radius-lg);
-    max-width: 440px;
-    width: 90%;
-    box-shadow: 0 0 0 1px var(--border), 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 40px var(--accent-glow);
+    max-width: 455px;
+    width: 92%;
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.06), 0 0 42px rgba(249, 115, 22, 0.16);
     text-align: center;
-    animation: modalScale 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+    animation: modalScale 0.24s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes modalScale {
-    from { transform: scale(0.88); opacity: 0; }
-    to   { transform: scale(1);    opacity: 1; }
+    from { transform: scale(0.92) translateY(10px); opacity: 0; }
+    to   { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+.modal-x-close {
+    position: absolute;
+    top: 14px;
+    right: 16px;
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    font-size: 20px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    transition: all 0.15s ease;
+}
+
+.modal-x-close:hover {
+    background: var(--danger-dim);
+    border-color: rgba(239, 68, 68, 0.35);
+    color: var(--danger);
+}
+
+.modal-badge-done {
+    display: inline-block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65em;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--success-dim);
+    border: 1px solid rgba(16, 185, 129, 0.32);
+    color: var(--success-bright);
+    margin-bottom: 10px;
 }
 
 #modal-title {
     color: var(--text-primary);
+    margin-bottom: 14px;
+    font-size: 1.32em;
+    font-weight: 800;
+    letter-spacing: -0.4px;
+}
+
+.modal-metrics-mini {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
     margin-bottom: 16px;
-    font-size: 1.35em;
-    font-weight: 700;
-    letter-spacing: -0.5px;
 }
 
-.modal-score {
-    background: var(--accent-dim);
-    border: 1px solid var(--border-accent);
+.modal-metrics-mini > div {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
     border-radius: var(--radius-sm);
-    padding: 14px;
-    margin-bottom: 18px;
+    padding: 7px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
 }
 
-.modal-score span {
-    display: block;
-    font-size: 0.75em;
-    color: var(--text-secondary);
-    margin-bottom: 4px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+.modal-metrics-mini span {
+    font-size: 0.63em;
     font-weight: 600;
+    text-transform: uppercase;
+    color: var(--text-dim);
 }
 
-#modal-score-value {
+.modal-metrics-mini strong {
     font-family: 'JetBrains Mono', monospace;
-    font-size: 2.2em;
-    font-weight: 700;
-    color: var(--accent);
-    letter-spacing: -1px;
+    font-size: 0.88em;
+    color: var(--text-primary);
 }
 
 .modal-text {
-    margin-bottom: 14px;
-    font-size: 0.85em;
+    margin-bottom: 12px;
+    font-size: 0.82em;
     color: var(--text-secondary);
     line-height: 1.5;
+}
+
+.modal-text code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.92em;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--cyan-bright);
 }
 
 .modal-input {
     width: 100%;
     padding: 11px 14px;
     background: var(--bg-card);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm);
-    font-size: 0.9em;
+    font-size: 0.88em;
     font-family: 'Inter', sans-serif;
-    margin-bottom: 18px;
+    margin-bottom: 14px;
     text-align: center;
     transition: border-color 0.2s, box-shadow 0.2s;
     color: var(--text-primary);
@@ -106,7 +161,7 @@
 
 .modal-btn-alt {
     background: transparent;
-    border-color: var(--border);
+    border-color: var(--border-strong);
     color: var(--text-secondary);
 }
 
@@ -116,251 +171,6 @@
     color: var(--text-primary);
 }
 
-/* ===========================
-   MODAL OVERLAY ACTIVE STATE
-=========================== */
-.modal-overlay.active,
-#tuning-modal.active {
+.modal-overlay.active {
     display: flex !important;
-}
-
-/* ===========================
-   TUNING ASSISTANT MODAL (SOBER ACADEMIC DESIGN)
-=========================== */
-#tuning-modal .modal-content {
-    max-width: 660px;
-    width: 95%;
-    text-align: left;
-    background: #0D111A;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: var(--radius-lg);
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.05);
-    padding: 24px 28px;
-}
-
-.modal-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    margin-bottom: 12px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-    padding-bottom: 12px;
-}
-
-.modal-title-group h2 {
-    font-size: 1.12em;
-    font-weight: 700;
-    color: #F8FAFC;
-    letter-spacing: -0.3px;
-    margin: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.modal-title-group .modal-subtitle {
-    font-size: 0.74em;
-    color: #94A3B8;
-    margin-top: 4px;
-    display: block;
-    letter-spacing: 0.2px;
-}
-
-.modal-close-btn {
-    width: 30px;
-    height: 30px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: transparent;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 6px;
-    color: #94A3B8;
-    font-size: 0.85em;
-    cursor: pointer;
-    transition: all 0.2s;
-    flex: none;
-}
-
-.modal-close-btn:hover {
-    background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.2);
-    color: #F8FAFC;
-}
-
-.modal-description {
-    font-size: 0.8em;
-    color: #94A3B8;
-    margin-bottom: 12px;
-    line-height: 1.45;
-}
-
-.tuning-plant-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 8px;
-    background: #080B12;
-    padding: 10px 12px;
-    border-radius: var(--radius-sm);
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    margin-bottom: 16px;
-}
-
-.tuning-metric {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid rgba(255, 255, 255, 0.04);
-    border-radius: 4px;
-    padding: 7px 9px;
-}
-
-.tuning-metric span,
-.tuning-metric .metric-label {
-    font-size: 0.68em;
-    color: #94A3B8;
-    font-weight: 500;
-}
-
-.tuning-metric strong,
-.tuning-metric .metric-value {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.98em;
-    color: #F1F5F9;
-    font-weight: 700;
-}
-
-.tuning-section-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    margin-bottom: 8px;
-}
-
-.tuning-section-header h3 {
-    font-size: 0.78em;
-    font-weight: 600;
-    color: #E2E8F0;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin: 0;
-}
-
-.tuning-section-hint {
-    font-size: 0.7em;
-    color: #64748B;
-}
-
-.tuning-table-wrapper {
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    border-radius: 6px;
-    overflow: hidden;
-    background: #0A0E17;
-    margin-bottom: 8px;
-}
-
-.tuning-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.82em;
-    text-align: center;
-}
-
-.tuning-table th {
-    background: #111724;
-    color: #94A3B8;
-    font-family: 'Inter', sans-serif;
-    font-size: 0.72em;
-    font-weight: 600;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
-    padding: 9px 10px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.tuning-table td {
-    padding: 8px 10px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-    font-family: 'JetBrains Mono', monospace;
-    color: #F1F5F9;
-    font-size: 0.88em;
-}
-
-.tuning-table tr:last-child td {
-    border-bottom: none;
-}
-
-.tuning-table tr:hover {
-    background: rgba(255, 255, 255, 0.025);
-}
-
-.table-cell-method {
-    font-family: 'Inter', sans-serif !important;
-    font-size: 0.82em !important;
-    font-weight: 500;
-    color: #E2E8F0 !important;
-    text-align: left;
-    padding-left: 14px !important;
-}
-
-.tuning-tag {
-    display: inline-block;
-    padding: 2px 8px;
-    border-radius: 4px;
-    font-size: 0.72em;
-    font-weight: 600;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    color: #CBD5E1;
-}
-
-.tag-rec {
-    margin-left: 6px;
-    font-size: 0.64em;
-    padding: 2px 6px;
-    border-radius: 3px;
-    background: rgba(0, 217, 255, 0.08);
-    border: 1px solid rgba(0, 217, 255, 0.25);
-    color: #00D9FF;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
-}
-
-.row-recommended {
-    background: rgba(0, 217, 255, 0.02);
-}
-
-.btn-apply-tuning {
-    background: #171E2E;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    color: #E2E8F0;
-    border-radius: 4px;
-    padding: 5px 12px;
-    font-size: 0.74em;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    font-family: 'Inter', sans-serif;
-}
-
-.btn-apply-tuning:hover {
-    background: #232C42;
-    border-color: rgba(255, 255, 255, 0.25);
-    color: #FFFFFF;
-    transform: translateY(-1px);
-}
-
-.btn-recommended {
-    background: rgba(0, 217, 255, 0.1);
-    border: 1px solid rgba(0, 217, 255, 0.35);
-    color: #00D9FF;
-}
-
-.btn-recommended:hover {
-    background: rgba(0, 217, 255, 0.22);
-    border-color: #00D9FF;
-    color: #FFFFFF;
-    box-shadow: 0 0 12px rgba(0, 217, 255, 0.25);
 }

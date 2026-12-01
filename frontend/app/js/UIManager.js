@@ -1,7 +1,6 @@
 /*
     MÓDULO DE INTERFACE DO USUÁRIO (UI)
-    Responsável por todos os inputs (botões, sliders) e outputs (telemetria, métricas).
-    Suporta múltiplas fases com labels dinâmicas e painel de perturbação.
+    Responsável por todos os inputs (botões, sliders, presets, HUD 3D) e outputs (telemetria, métricas, histórico).
 */
 
 // Detecta se está rodando localmente ou em produção
@@ -19,24 +18,136 @@ const API_BASE_URL = isLocalEnv
   ? `http://${window.location.hostname === "0.0.0.0" || !window.location.hostname ? "localhost" : window.location.hostname}:8081`
   : "https://sketch-1-backend.onrender.com";
 
-
 window.UIManager = {
+  presets: {
+    p: {
+      kp: 28.0,
+      ki: 0.0,
+      kd: 0.0,
+      code: `// Ensaio 1: Controle Proporcional Puro (P)
+// Rápida partida, mas oscila (Overshoot) e deixa erro residual em rampas
+let kp = 28.0;
+
+let forca = kp * error;
+
+// Saturação física do atuador [-1500N, 1500N]
+forca = Math.max(-1500, Math.min(1500, forca));
+return forca;`,
+    },
+    pd: {
+      kp: 28.0,
+      ki: 0.0,
+      kd: 85.0,
+      code: `// Ensaio 2: Controle Proporcional-Derivativo (PD)
+// O termo Kd amortece a chegada eliminando o Overshoot em pista plana
+let kp = 28.0;
+let kd = 85.0;
+
+let forca = (kp * error) + (kd * derivative);
+
+forca = Math.max(-1500, Math.min(1500, forca));
+return forca;`,
+    },
+    pi: {
+      kp: 22.0,
+      ki: 1.2,
+      kd: 0.0,
+      code: `// Ensaio 3: Controle Proporcional-Integral (PI)
+// Anula o erro estacionário em aclives, porém com baixo amortecimento
+let kp = 22.0;
+let ki = 1.2;
+
+let forca = (kp * error) + (ki * integral);
+
+forca = Math.max(-1500, Math.min(1500, forca));
+return forca;`,
+    },
+    pid: {
+      kp: 28.0,
+      ki: 1.2,
+      kd: 85.0,
+      code: `// Controle de Posição do Veículo na Pista 3D (TCC Benchmark Ótimo)
+let kp = 28.0;
+let ki = 1.2;
+let kd = 85.0;
+
+// Força PID + Feedforward da perturbação de relevo (-disturbance)
+// Dica: Alterne o botão 'Anti-Windup' na barra para ver o efeito do Clamping
+let forca = (kp * error) + 
+            (ki * integral) + 
+            (kd * derivative) - disturbance;
+
+// Limite do atuador do motor [-1500N, 1500N]
+forca = Math.max(-1500, Math.min(1500, forca));
+
+return forca;`,
+    },
+  },
+
   init: function () {
-    // Slider de alvo (meta / altitude / posição do cais)
+    // Restaura tema preferido se salvo
+    if (localStorage.getItem("pid_ui_theme") === "light") {
+      document.body.classList.add("light-theme");
+    }
+
+    // Botão Tema Claro / Escuro
+    const themeBtn = document.getElementById("btn-theme-toggle");
+    if (themeBtn) {
+      themeBtn.addEventListener("click", () => {
+        const isLight = document.body.classList.toggle("light-theme");
+        localStorage.setItem("pid_ui_theme", isLight ? "light" : "dark");
+      });
+    }
+
+    // Botão reabrir Tutorial na Topbar
+    const openTutBtn = document.getElementById("btn-open-tutorial");
+    if (openTutBtn) {
+      openTutBtn.addEventListener("click", () => {
+        this.showOnboarding();
+      });
+    }
+
+    // Seções colapsáveis no painel direito
+    document.querySelectorAll(".detail-section-header").forEach((hdr) => {
+      hdr.addEventListener("click", () => {
+        const sec = hdr.closest(".detail-section");
+        if (sec) sec.classList.toggle("collapsed");
+      });
+    });
+
+    // Slider de alvo (Setpoint)
     const slider = document.getElementById("target-slider");
     const display = document.getElementById("target-value");
     if (slider) {
+      const updateSliderFill = () => {
+        const min = parseFloat(slider.min) || 100;
+        const max = parseFloat(slider.max) || 900;
+        const val = parseFloat(slider.value) || 600;
+        const pct = ((val - min) / (max - min)) * 100;
+        slider.style.background = `linear-gradient(90deg, var(--accent) ${pct}%, var(--bg-surface) ${pct}%)`;
+      };
+      updateSliderFill();
+
       slider.addEventListener("input", (e) => {
         const val = parseFloat(e.target.value);
-        display.innerText = val.toFixed(0);
-        window.SIM_STATE.setPoint = val;
+        if (display) display.innerText = val.toFixed(0);
+        if (window.SIM_STATE) window.SIM_STATE.setPoint = val;
+        updateSliderFill();
 
-        // Atualiza linha de meta na cena ativa
         const activeScene = window.ActiveScene;
         if (activeScene && activeScene.updateTargetLine) {
           activeScene.updateTargetLine(val);
         } else if (window.Scene3D) {
           window.Scene3D.updateTargetLine(val);
+        }
+
+        if (window.SIM_STATE && !window.SIM_STATE.isRunning) {
+          this.updateTelemetry(
+            window.SIM_STATE.position || 0,
+            window.SIM_STATE.velocity || 0,
+            val - (window.SIM_STATE.position || 0),
+            0
+          );
         }
       });
     }
@@ -60,7 +171,7 @@ window.UIManager = {
         window.ChartAnalytics &&
         window.ChartAnalytics.chart
       ) {
-        setTimeout(() => window.ChartAnalytics.chart.resize(), 100);
+        setTimeout(() => window.ChartAnalytics.chart.resize(), 60);
       }
     };
 
@@ -72,12 +183,39 @@ window.UIManager = {
       btn.addEventListener("click", () => selectTab(btn.dataset.tab));
     });
 
-    document.getElementById("rail-btn-learn")?.addEventListener("click", () => {
-      selectTab("learn");
+    // Presets Didáticos de Código PID
+    document.querySelectorAll(".preset-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        const key = chip.dataset.preset;
+        const preset = this.presets[key];
+        if (!preset) return;
+
+        document.querySelectorAll(".preset-chip").forEach((c) => c.classList.remove("active"));
+        chip.classList.add("active");
+
+        if (window.CodeEditor && window.CodeEditor.setValue) {
+          window.CodeEditor.setValue(preset.code);
+        }
+        if (window.SIM_STATE) {
+          window.SIM_STATE.kp = preset.kp;
+          window.SIM_STATE.ki = preset.ki;
+          window.SIM_STATE.kd = preset.kd;
+        }
+        this.hideError();
+      });
     });
 
+    // Botão Restaurar Código Padrão
+    const restoreBtn = document.getElementById("btn-restore-code");
+    if (restoreBtn) {
+      restoreBtn.addEventListener("click", () => {
+        const pidChip = document.querySelector('.preset-chip[data-preset="pid"]');
+        if (pidChip) pidChip.click();
+      });
+    }
+
     // Botão Simular / Pausa
-    document.getElementById("play-btn").addEventListener("click", () => {
+    document.getElementById("play-btn")?.addEventListener("click", () => {
       if (!window.SIM_STATE.isRunning) {
         window.SIM_STATE.isRunning = true;
         window.SIM_STATE.lastTime = 0;
@@ -95,14 +233,13 @@ window.UIManager = {
     });
 
     // Botão Reset
-    document.getElementById("reset-btn").addEventListener("click", () => {
+    document.getElementById("reset-btn")?.addEventListener("click", () => {
       window.SIM_STATE.isRunning = false;
       cancelAnimationFrame(window.PhysicsEngine?.animationId);
       this.setPlayButtonState(false);
 
       window.PhysicsEngine?.reset();
 
-      // Reset da cena ativa
       const activeScene = window.ActiveScene;
       if (activeScene && activeScene.reset) {
         activeScene.reset();
@@ -117,7 +254,10 @@ window.UIManager = {
       document.getElementById("rise-time").textContent = "--";
       document.getElementById("overshoot").textContent = "--";
       document.getElementById("final-error").textContent = "--";
-      document.getElementById("settling-time").textContent = "--";
+      document.getElementById("settling-time").textContent = "Pendente...";
+      if (document.getElementById("metric-iae")) document.getElementById("metric-iae").textContent = "--";
+      if (document.getElementById("metric-ise")) document.getElementById("metric-ise").textContent = "--";
+      if (document.getElementById("metric-itae")) document.getElementById("metric-itae").textContent = "--";
       this.updateDisturbance(0);
     });
 
@@ -130,12 +270,12 @@ window.UIManager = {
       console.error("Erro ao inicializar CodeMirror:", e);
     }
 
-    // Botão - Exportar CSV do Histórico (Stateless / Client-side)
+    // Exportar CSV do Histórico
     const exportBtn = document.getElementById("export-csv-btn");
     if (exportBtn) {
       exportBtn.addEventListener("click", () => {
         const selectedRadio = document.querySelector(
-          'input[name="export_run_id"]:checked',
+          'input[name="export_run_id"]:checked'
         );
         if (selectedRadio) {
           this.downloadRunCSV(selectedRadio.value);
@@ -176,7 +316,7 @@ window.UIManager = {
       });
     }
 
-    // Botão - Limpar Histórico do Navegador
+    // Limpar Histórico
     const clearHistoryBtn = document.getElementById("clear-history-btn");
     if (clearHistoryBtn) {
       clearHistoryBtn.addEventListener("click", () => {
@@ -184,7 +324,7 @@ window.UIManager = {
       });
     }
 
-    // Modal - Fechar no (X)
+    // Modal Resultado - Fechar
     const btnCloseModal = document.getElementById("modal-btn-close");
     if (btnCloseModal) {
       btnCloseModal.addEventListener("click", () => {
@@ -192,7 +332,6 @@ window.UIManager = {
       });
     }
 
-    // Modal - Fechar ao clicar no overlay de fundo
     const resultModal = document.getElementById("result-modal");
     if (resultModal) {
       resultModal.addEventListener("click", (e) => {
@@ -202,9 +341,11 @@ window.UIManager = {
       });
     }
 
-    // Modal - Gerar Relatório
+    // Modal Resultado - Emitir PDF via Backend
     const btnSaveReport = document.getElementById("modal-btn-save-report");
+    const btnSaveOnly = document.getElementById("modal-btn-save-only");
     const usernameInput = document.getElementById("modal-username");
+
     if (btnSaveReport) {
       btnSaveReport.addEventListener("click", () => {
         let username = usernameInput ? usernameInput.value.trim() : "";
@@ -214,6 +355,21 @@ window.UIManager = {
         if (this._modalPendingPayload) {
           this._modalPendingPayload.username = username;
           this.submitRunToBackend(this._modalPendingPayload);
+        }
+      });
+    }
+
+    // Modal Resultado - Salvar apenas localmente sem requisitar PDF
+    if (btnSaveOnly) {
+      btnSaveOnly.addEventListener("click", () => {
+        let username = usernameInput ? usernameInput.value.trim() : "";
+        if (!username) username = "Anônimo";
+
+        this.hideResultModal();
+        if (this._modalPendingPayload) {
+          this._modalPendingPayload.username = username;
+          const score = this._calculateScore(this._modalPendingPayload);
+          this.saveRunToStorage(this._modalPendingPayload, score);
         }
       });
     }
@@ -232,23 +388,22 @@ window.UIManager = {
       }
     });
 
-
-
-    // Quiz
+    // Quiz Interativo
     document.querySelectorAll(".quiz-btn").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         const feedback = document.getElementById("quiz-feedback");
-        if (e.target.dataset.correct === "true") {
+        if (!feedback) return;
+        if (e.currentTarget.dataset.correct === "true") {
           feedback.innerHTML =
-            "<span style='color:#04A777;'>Correto! O termo Derivativo (Kd) prevê o erro futuro e amortece oscilações rápidas.</span>";
+            "<span style='color: var(--success-bright);'>✓ Correto! O termo Derivativo (Kd) antecipa a aproximação e amortece as oscilações.</span>";
         } else {
           feedback.innerHTML =
-            "<span style='color:#FF4444;'>Incorreto. Tente novamente! Lembre-se: qual termo lida com a velocidade de variação?</span>";
+            "<span style='color: var(--danger);'>✕ Incorreto. Dica: qual ação responde à velocidade de variação do erro?</span>";
         }
       });
     });
 
-    // Tutorial
+    // Onboarding na primeira visita
     if (!localStorage.getItem("pid_tutorial_done")) {
       this.showOnboarding();
     }
@@ -265,8 +420,32 @@ window.UIManager = {
         if (window.SIM_STATE) {
           window.SIM_STATE.terrainMode = mode;
         }
+        this._updateSlopeReadout(window.SIM_STATE ? window.SIM_STATE.position : 0);
       });
     });
+
+    // Botões de Câmera 3D (Isométrica / Perseguição / Perfil α)
+    document.querySelectorAll(".btn-cam-mode").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".btn-cam-mode").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const camMode = btn.dataset.cam;
+        if (window.Scene3D && window.Scene3D.setCameraMode) {
+          window.Scene3D.setCameraMode(camMode);
+        }
+      });
+    });
+
+    // Botão Vetores de Força 3D
+    const btnVectors = document.getElementById("btn-toggle-vectors");
+    if (btnVectors) {
+      btnVectors.addEventListener("click", () => {
+        if (window.Scene3D && window.Scene3D.toggleForceVectors) {
+          const active = window.Scene3D.toggleForceVectors();
+          btnVectors.classList.toggle("active", active);
+        }
+      });
+    }
 
     // Toggles de Telemetria Didática (Chart.js)
     const toggleMap = [
@@ -298,25 +477,20 @@ window.UIManager = {
     const updateAntiWindupUI = (enabled) => {
       window.SIM_STATE.enableAntiWindup = enabled;
       if (btnAntiWindup) {
+        btnAntiWindup.classList.toggle("off", !enabled);
         if (enabled) {
           btnAntiWindup.innerHTML = `${iconShield}<span>Anti-Windup: ON</span>`;
-          btnAntiWindup.style.background = "rgba(0, 230, 118, 0.15)";
-          btnAntiWindup.style.borderColor = "#00E676";
-          btnAntiWindup.style.color = "#00E676";
-          btnAntiWindup.title = "Anti-Windup ATIVO (Clamping limita a integral para evitar sobressinal). Clique para desligar e ver o Integrator Windup.";
+          btnAntiWindup.title = "Anti-Windup ATIVO (Clamping limita a integral para evitar sobressinal). Clique para desligar.";
         } else {
           btnAntiWindup.innerHTML = `${iconAlert}<span>Anti-Windup: OFF</span>`;
-          btnAntiWindup.style.background = "rgba(239, 68, 68, 0.2)";
-          btnAntiWindup.style.borderColor = "#EF4444";
-          btnAntiWindup.style.color = "#EF4444";
-          btnAntiWindup.title = "Anti-Windup DESATIVADO (Integral acumula livremente sob saturação -> causa overshoot maciço). Clique para reativar o Clamping.";
+          btnAntiWindup.title = "Anti-Windup DESATIVADO (Integral acumula livremente sob saturação -> causa overshoot). Clique para reativar.";
         }
       }
       if (chkAntiWindupChart) {
         chkAntiWindupChart.checked = enabled;
         const span = chkAntiWindupChart.parentElement.querySelector("span");
         if (span) {
-          span.style.color = enabled ? "#00E676" : "#EF4444";
+          span.style.color = enabled ? "#10B981" : "#EF4444";
           span.textContent = enabled ? "Anti-Windup" : "Anti-Windup (OFF)";
         }
       }
@@ -325,7 +499,7 @@ window.UIManager = {
         chkAntiWindupFlt.checked = enabled;
         const spanFlt = chkAntiWindupFlt.parentElement.querySelector("span");
         if (spanFlt) {
-          spanFlt.style.color = enabled ? "#00E676" : "#EF4444";
+          spanFlt.style.color = enabled ? "#10B981" : "#EF4444";
           spanFlt.textContent = enabled ? "Anti-Windup" : "Anti-Windup (OFF)";
         }
       }
@@ -333,8 +507,7 @@ window.UIManager = {
 
     if (btnAntiWindup) {
       btnAntiWindup.addEventListener("click", () => {
-        const nextState = !window.SIM_STATE.enableAntiWindup;
-        updateAntiWindupUI(nextState);
+        updateAntiWindupUI(!window.SIM_STATE.enableAntiWindup);
       });
     }
 
@@ -344,7 +517,7 @@ window.UIManager = {
       });
     }
 
-    // Inicializa histórico salvo no localStorage
+    this.setPlayButtonState(false);
     this.loadHistoryFromStorage();
   },
 
@@ -352,59 +525,49 @@ window.UIManager = {
     if (!username) return;
     const clean = username.trim();
     if (!clean) return;
-
-    if (window.SIM_STATE) {
-      window.SIM_STATE.currentUser = clean;
-    }
-    const userDisplay = document.getElementById("user-display");
-    const loginBtn = document.getElementById("login-btn");
-    if (userDisplay) {
-      userDisplay.textContent = `Olá, ${clean}`;
-      userDisplay.style.display = "inline";
-    }
-    if (loginBtn) {
-      loginBtn.style.display = "none";
-    }
+    if (window.SIM_STATE) window.SIM_STATE.currentUser = clean;
   },
 
   showOnboarding: function () {
     const modal = document.getElementById("tutorial-modal");
     const title = document.getElementById("tutorial-title");
     const text = document.getElementById("tutorial-text");
+    const stepBadge = document.getElementById("tutorial-step-indicator");
     const nextBtn = document.getElementById("tutorial-next-btn");
+    const skipBtn = document.getElementById("tutorial-skip-btn");
     if (!modal) return;
 
     const steps = [
       {
-        title: "Bem-vindo ao PID Simulator!",
-        text: "Neste simulador, você aprenderá a sintonizar Controladores Proporcionais, Integrais e Derivativos (PID) resolvendo desafios físicos reais.",
+        title: "Bem-vindo ao PID Simulator 3D!",
+        text: "Projete, programe e valide Controladores Proporcionais-Integrais-Derivativos (PID) em uma bancada virtual com dinâmica física real em tempo contínuo.",
       },
       {
-        title: "O Editor de Código",
-        text: "À esquerda, você verá um editor de código JavaScript. É aqui que você escreverá a lógica do seu controlador. Variáveis como <code>error</code>, <code>integral</code> e <code>derivative</code> já estão injetadas para você usar.",
+        title: "Algoritmo & Presets Didáticos",
+        text: "No painel esquerdo, alterne entre os presets <code>P</code>, <code>PD</code>, <code>PI</code> e <code>PID Ótimo</code> ou escreva seu próprio algoritmo em JavaScript usando <code>error</code>, <code>integral</code>, <code>derivative</code> e <code>disturbance</code>.",
       },
       {
-        title: "A Simulação 3D",
-        text: "À direita, a simulação responderá em tempo real ao seu código. Seu objetivo é fazer com que o sistema atinja a 'Meta' o mais rápido possível e de forma estável.",
+        title: "Bancada 3D, Câmeras & Vetores",
+        text: "Altere o relevo (Plana, Aclive, Declive, Ondulações), experimente as câmeras <strong>Isométrica</strong>, <strong>Perseguição</strong> e <strong>Perfil α</strong>, e observe os vetores de força e os LEDs reativos do pórtico de meta!",
       },
       {
-        title: "Métricas e Gráficos",
-        text: "Você pode observar o comportamento do sistema nos Gráficos e avaliar seu desempenho na aba de Métricas. Quanto melhores as métricas, maior sua pontuação!",
-      },
-      {
-        title: "Vamos começar!",
-        text: "Experimente rodar a primeira simulação (Carro na Pista) com os parâmetros padrão. Clique em 'Concluir' para fechar este tutorial e começar sua jornada.",
+        title: "Telemetria Analítica & Laudos PDF",
+        text: "Acompanhe as curvas temporais, destaque o gráfico em janela flutuante redimensionável e emita relatórios técnicos em PDF ao estabilizar a malha.",
       },
     ];
 
     let currentStep = 0;
 
+    const closeTutorial = () => {
+      modal.style.display = "none";
+      localStorage.setItem("pid_tutorial_done", "true");
+    };
+
     const updateStep = () => {
+      if (stepBadge) stepBadge.textContent = `PASSO ${currentStep + 1} DE ${steps.length}`;
       title.innerHTML = steps[currentStep].title;
       text.innerHTML = steps[currentStep].text;
-      if (currentStep === steps.length - 1) {
-        nextBtn.textContent = "Concluir";
-      }
+      nextBtn.textContent = currentStep === steps.length - 1 ? "Começar Simulação" : "Próximo →";
     };
 
     modal.style.display = "flex";
@@ -413,33 +576,114 @@ window.UIManager = {
     nextBtn.onclick = () => {
       currentStep++;
       if (currentStep >= steps.length) {
-        modal.style.display = "none";
-        localStorage.setItem("pid_tutorial_done", "true");
+        closeTutorial();
       } else {
         updateStep();
       }
     };
+
+    if (skipBtn) {
+      skipBtn.onclick = closeTutorial;
+    }
+  },
+
+  setSimulationStatus: function (state) {
+    const pill = document.getElementById("sim-status-pill");
+    const txt = document.getElementById("sim-status-text");
+    if (!pill || !txt) return;
+
+    pill.classList.remove("running", "settled");
+    if (state === "running") {
+      pill.classList.add("running");
+      txt.textContent = "SIMULANDO";
+    } else if (state === "settled") {
+      pill.classList.add("settled");
+      txt.textContent = "ESTABILIZADO";
+    } else {
+      txt.textContent = "EM ESPERA";
+    }
   },
 
   setPlayButtonState: function (isRunning) {
     const btn = document.getElementById("play-btn");
-    if (btn) btn.innerText = isRunning ? "PAUSA" : "SIMULAR";
+    if (btn) {
+      btn.classList.toggle("is-running", isRunning);
+      if (isRunning) {
+        btn.innerHTML = `
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>
+          <span>PAUSA</span>`;
+      } else {
+        btn.innerHTML = `
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>
+          <span>SIMULAR</span>`;
+      }
+    }
+    this.setSimulationStatus(isRunning ? "running" : "idle");
+  },
+
+  _updateSlopeReadout: function (pos) {
+    const pill = document.getElementById("viewport-slope-pill");
+    if (!pill || !window.Scene3D || !window.Scene3D.getElevationAndSlope) return;
+    const { angle } = window.Scene3D.getElevationAndSlope(pos || 0);
+    const deg = (angle * 180) / Math.PI;
+    const sign = deg > 0.05 ? "+" : "";
+    pill.innerHTML = `Inclinação α: <strong>${sign}${deg.toFixed(1)}°</strong>`;
   },
 
   updateTelemetry: function (pos, vel, err, force) {
+    const sp = (window.SIM_STATE && window.SIM_STATE.setPoint) ? window.SIM_STATE.setPoint : 600;
+    const maxF = (window.SIM_STATE && window.SIM_STATE.maxForce) ? window.SIM_STATE.maxForce : 1500;
+
+    const posStr = pos.toFixed(1);
+    const velStr = vel.toFixed(2);
+    const errStr = Math.abs(err).toFixed(1);
+    const forceStr = force.toFixed(2);
+
     const posEl = document.getElementById("stat-pos");
     const velEl = document.getElementById("stat-vel");
     const errEl = document.getElementById("stat-err");
     const forceEl = document.getElementById("stat-force");
-    if (posEl) posEl.textContent = pos.toFixed(1);
-    if (velEl) velEl.textContent = vel.toFixed(2);
-    if (errEl) errEl.textContent = Math.abs(err).toFixed(1);
-    if (forceEl) forceEl.textContent = force.toFixed(2);
+
+    if (posEl) posEl.textContent = posStr;
+    if (velEl) velEl.textContent = velStr;
+    if (errEl) errEl.textContent = errStr;
+    if (forceEl) forceEl.textContent = forceStr;
+
+    // Barras de progresso semânticas
+    const mPos = document.getElementById("stat-meter-pos");
+    const mVel = document.getElementById("stat-meter-vel");
+    const mErr = document.getElementById("stat-meter-err");
+    const mForce = document.getElementById("stat-meter-force");
+
+    if (mPos) mPos.style.width = `${Math.min(100, Math.max(0, (pos / Math.max(1, sp)) * 100))}%`;
+    if (mVel) mVel.style.width = `${Math.min(100, (Math.abs(vel) / 80) * 100)}%`;
+    if (mErr) mErr.style.width = `${Math.min(100, (Math.abs(err) / Math.max(1, sp)) * 100)}%`;
+    if (mForce) {
+      const fPct = Math.min(100, (Math.abs(force) / maxF) * 100);
+      mForce.style.width = `${fPct}%`;
+      mForce.style.backgroundColor = fPct >= 98 ? "#EF4444" : "";
+    }
+
+    // Sincronização imediata com o Painel Direito
+    const dPos = document.getElementById("detail-pos");
+    const dVel = document.getElementById("detail-vel");
+    const dErr = document.getElementById("detail-err");
+    const dForce = document.getElementById("detail-force");
+
+    if (dPos) dPos.textContent = `${posStr} m`;
+    if (dVel) dVel.textContent = `${velStr} m/s`;
+    if (dErr) dErr.textContent = `${errStr} m`;
+    if (dForce) dForce.textContent = `${forceStr} N`;
+
+    this._updateSlopeReadout(pos);
   },
 
   updateDisturbance: function (disturbance) {
     const lvl = window.SIM_STATE ? window.SIM_STATE.currentLevel : 1;
-    const terrainMode = (window.SIM_STATE && window.SIM_STATE.terrainMode) || (window.Scene3D && window.Scene3D.currentTerrainMode) || 'flat';
+    const terrainMode =
+      (window.SIM_STATE && window.SIM_STATE.terrainMode) ||
+      (window.Scene3D && window.Scene3D.currentTerrainMode) ||
+      "flat";
     const panel = document.getElementById("disturbance-panel");
     const valEl = document.getElementById("disturbance-value");
     const barEl = document.getElementById("disturbance-bar");
@@ -447,41 +691,25 @@ window.UIManager = {
 
     if (!panel) return;
 
-    // Mostra nas fases com perturbação externa ou quando em relevo não-plano
-    const hasDisturbance = lvl >= 2 || (terrainMode !== 'flat' && Math.abs(disturbance) > 0.05);
+    const hasDisturbance = lvl >= 2 || (terrainMode !== "flat" && Math.abs(disturbance) > 0.05);
     panel.style.display = hasDisturbance ? "block" : "none";
     if (!hasDisturbance) return;
 
     if (valEl) valEl.textContent = (disturbance >= 0 ? "+" : "") + disturbance.toFixed(1) + " N";
 
-    // Barra visual de perturbação (-/+ centralizada)
     if (barEl) {
-      const maxForce = (lvl === 1) ? 200 : (lvl === 2 ? 100 : 1500); // escala por fase/relevo
+      const maxForce = lvl === 1 ? 200 : lvl === 2 ? 100 : 1500;
       const pct = Math.min(100, (Math.abs(disturbance) / maxForce) * 100);
       barEl.style.width = pct + "%";
-      barEl.style.background =
-        Math.abs(disturbance) > maxForce * 0.6 ? "#ff4444" : "#FFB703";
+      barEl.style.background = Math.abs(disturbance) > maxForce * 0.6 ? "#EF4444" : "#F59E0B";
       barEl.style.marginLeft = disturbance < 0 ? "auto" : "0";
     }
 
     if (descEl) {
-      if (lvl === 1) {
-        const abs = Math.abs(disturbance);
-        if (abs < 5) descEl.textContent = "Pista nivelada";
-        else if (disturbance < 0) descEl.textContent = "Força gravitacional de aclive (resistência)";
-        else descEl.textContent = "Força gravitacional de declive (aceleração)";
-      } else if (lvl === 2) {
-        const abs = Math.abs(disturbance);
-        if (abs < 5) descEl.textContent = "Vento calmo";
-        else if (abs < 30) descEl.textContent = "Vento moderado";
-        else if (abs < 60) descEl.textContent = "Rajada forte!";
-        else descEl.textContent = "Tempestade!";
-      } else if (lvl === 3) {
-        const abs = Math.abs(disturbance);
-        if (abs < 200) descEl.textContent = "Corrente suave";
-        else if (abs < 600) descEl.textContent = "Corrente moderada";
-        else descEl.textContent = "Corrente intensa!";
-      }
+      const abs = Math.abs(disturbance);
+      if (abs < 5) descEl.textContent = "Pista nivelada";
+      else if (disturbance < 0) descEl.textContent = "Resistência gravitacional de aclive (-m·g·sin α)";
+      else descEl.textContent = "Empuxo gravitacional de declive (+m·g·|sin α|)";
     }
   },
 
@@ -498,16 +726,7 @@ window.UIManager = {
     if (errBox) errBox.style.display = "none";
   },
 
-  updateMetrics: function (
-    riseTime,
-    overshoot,
-    settlingTime,
-    error,
-    vel,
-    iae,
-    ise,
-    itae,
-  ) {
+  updateMetrics: function (riseTime, overshoot, settlingTime, error, vel, iae, ise, itae) {
     const riseEl = document.getElementById("rise-time");
     const overEl = document.getElementById("overshoot");
     const errEl = document.getElementById("final-error");
@@ -517,10 +736,9 @@ window.UIManager = {
     const iseEl = document.getElementById("metric-ise");
     const itaeEl = document.getElementById("metric-itae");
 
-    if (riseEl)
-      riseEl.textContent = riseTime ? riseTime.toFixed(2) + "s" : "--";
+    if (riseEl) riseEl.textContent = riseTime ? riseTime.toFixed(2) + "s" : "--";
     if (overEl) overEl.textContent = overshoot.toFixed(1) + "%";
-    if (errEl) errEl.textContent = Math.abs(error).toFixed(2) + " u";
+    if (errEl) errEl.textContent = Math.abs(error).toFixed(2) + " m";
 
     const tol = Math.max(window.SIM_STATE.setPoint * 0.04, 1);
     if (settleEl) {
@@ -531,9 +749,9 @@ window.UIManager = {
       }
     }
 
-    if (iaeEl && iae !== undefined) iaeEl.textContent = iae.toFixed(2);
-    if (iseEl && ise !== undefined) iseEl.textContent = ise.toFixed(2);
-    if (itaeEl && itae !== undefined) itaeEl.textContent = itae.toFixed(2);
+    if (iaeEl && iae !== undefined) iaeEl.textContent = iae.toFixed(1);
+    if (iseEl && ise !== undefined) iseEl.textContent = ise.toFixed(0);
+    if (itaeEl && itae !== undefined) itaeEl.textContent = itae.toFixed(1);
   },
 
   updateHistoryUI: function () {
@@ -544,7 +762,7 @@ window.UIManager = {
     const runs = window.SIM_STATE.runHistory || [];
     if (runs.length === 0) {
       const emptyRow = document.createElement("tr");
-      emptyRow.innerHTML = `<td colspan="9" style="text-align: center; color: #94A3B8; padding: 24px;">Nenhuma simulação registrada ainda. Execute uma rodada para ver os resultados.</td>`;
+      emptyRow.innerHTML = `<td colspan="9" style="text-align: center; color: var(--text-dim); padding: 26px;">Nenhuma simulação registrada ainda. Execute um ensaio até estabilizar para registrar os resultados.</td>`;
       historyBody.appendChild(emptyRow);
       return;
     }
@@ -552,37 +770,40 @@ window.UIManager = {
     runs.forEach((run) => {
       const row = document.createElement("tr");
       const riseTimeText = run.riseTime ? Number(run.riseTime).toFixed(2) + "s" : "--";
-      const overshootText = (run.overshoot !== undefined && run.overshoot !== null)
-        ? Number(run.overshoot).toFixed(1) + "%"
-        : "--";
+      const overshootText =
+        run.overshoot !== undefined && run.overshoot !== null
+          ? Number(run.overshoot).toFixed(1) + "%"
+          : "--";
       const settlingTimeText = run.settlingTime ? Number(run.settlingTime).toFixed(2) + "s" : "--";
-      const finalErrorText = (run.finalError !== undefined && run.finalError !== null)
-        ? Math.abs(Number(run.finalError)).toFixed(2)
-        : "--";
+      const finalErrorText =
+        run.finalError !== undefined && run.finalError !== null
+          ? Math.abs(Number(run.finalError)).toFixed(2) + "m"
+          : "--";
 
-      const scoreText = (run.score !== undefined && run.score !== null)
-        ? `<strong>${Number(run.score).toFixed(1)}</strong>`
-        : "--";
+      const scoreText =
+        run.score !== undefined && run.score !== null
+          ? `<strong style="color: var(--accent); font-family: 'JetBrains Mono', monospace;">${Number(run.score).toFixed(1)}</strong>`
+          : "--";
 
       const actionHtml = `
         <div style="display: flex; gap: 6px; align-items: center;">
-          <button type="button" class="btn-download-pdf" data-run-id="${run.id}" style="background: none; border: 1px solid rgba(0, 168, 150, 0.4); border-radius: 4px; padding: 3px 8px; cursor: pointer; color: var(--accent, #00A896); font-weight: 600; font-size: 0.85em; display: inline-flex; align-items: center; gap: 4px;" title="Baixar Laudo Técnico PDF">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> PDF
+          <button type="button" class="btn-download-pdf" data-run-id="${run.id}" style="background: var(--accent-dim); border: 1px solid var(--border-accent); border-radius: 5px; padding: 3px 8px; cursor: pointer; color: var(--accent); font-weight: 700; font-size: 0.82em; display: inline-flex; align-items: center; gap: 4px;" title="Baixar Laudo Técnico PDF">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> PDF
           </button>
-          <button type="button" class="btn-download-csv" data-run-id="${run.id}" style="background: none; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px; padding: 3px 8px; cursor: pointer; color: #CBD5E1; font-weight: 600; font-size: 0.85em; display: inline-flex; align-items: center; gap: 4px;" title="Exportar CSV da Rodada">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> CSV
+          <button type="button" class="btn-download-csv" data-run-id="${run.id}" style="background: var(--bg-card); border: 1px solid var(--border-strong); border-radius: 5px; padding: 3px 8px; cursor: pointer; color: var(--text-secondary); font-weight: 600; font-size: 0.82em; display: inline-flex; align-items: center; gap: 4px;" title="Exportar CSV da Rodada">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> CSV
           </button>
         </div>
       `;
 
       row.innerHTML = `
-        <td><input type="radio" name="export_run_id" value="${run.id}" style="cursor: pointer;"></td>
-        <td><strong>Run #${run.id}</strong></td>
-        <td><span class="run-level-badge">${run.level || "Fase 1"}</span></td>
-        <td>${riseTimeText}</td>
-        <td>${overshootText}</td>
-        <td>${settlingTimeText}</td>
-        <td>${finalErrorText}</td>
+        <td><input type="radio" name="export_run_id" value="${run.id}" style="cursor: pointer; accent-color: var(--accent);"></td>
+        <td class="mono"><strong>#${run.id}</strong></td>
+        <td><span class="run-level-badge">${run.level || "Carro 3D"}</span></td>
+        <td class="mono">${riseTimeText}</td>
+        <td class="mono">${overshootText}</td>
+        <td class="mono">${settlingTimeText}</td>
+        <td class="mono">${finalErrorText}</td>
         <td>${scoreText}</td>
         <td>${actionHtml}</td>
       `;
@@ -590,17 +811,11 @@ window.UIManager = {
     });
 
     historyBody.querySelectorAll(".btn-download-pdf").forEach((btn) => {
-      btn.onclick = () => {
-        const runId = btn.getAttribute("data-run-id");
-        this.downloadRunPDF(runId);
-      };
+      btn.onclick = () => this.downloadRunPDF(btn.getAttribute("data-run-id"));
     });
 
     historyBody.querySelectorAll(".btn-download-csv").forEach((btn) => {
-      btn.onclick = () => {
-        const runId = btn.getAttribute("data-run-id");
-        this.downloadRunCSV(runId);
-      };
+      btn.onclick = () => this.downloadRunCSV(btn.getAttribute("data-run-id"));
     });
   },
 
@@ -621,11 +836,15 @@ window.UIManager = {
   },
 
   saveRunToStorage: function (payload, score, runId) {
-    const finalScore = score !== undefined && score !== null
-      ? score
-      : (this._calculateScore ? this._calculateScore(payload) : 100.0);
+    const finalScore =
+      score !== undefined && score !== null
+        ? score
+        : this._calculateScore
+        ? this._calculateScore(payload)
+        : 100.0;
 
-    const calculatedId = runId || ((window.SIM_STATE.runHistory ? window.SIM_STATE.runHistory.length : 0) + 1);
+    const calculatedId =
+      runId || ((window.SIM_STATE.runHistory ? window.SIM_STATE.runHistory.length : 0) + 1);
 
     const runData = {
       id: calculatedId,
@@ -651,7 +870,6 @@ window.UIManager = {
     window.SIM_STATE.runHistory.push(runData);
 
     try {
-      // Limita aos 50 registros mais recentes para economizar espaço
       const historyToSave = window.SIM_STATE.runHistory.slice(-50);
       localStorage.setItem("pid_simulator_run_history", JSON.stringify(historyToSave));
     } catch (e) {
@@ -712,7 +930,7 @@ window.UIManager = {
       window.URL.revokeObjectURL(url);
     } catch (err) {
       console.error("Falha ao baixar PDF:", err);
-      alert("Não foi possível gerar o PDF. Verifique se o backend está ativo.");
+      alert("Não foi possível gerar o PDF. Verifique se o backend FastAPI está ativo na porta 8081.");
     }
   },
 
@@ -755,23 +973,17 @@ window.UIManager = {
 
   _calculateScore: function (payload) {
     const sp = Math.abs(window.SIM_STATE ? window.SIM_STATE.setPoint : 600) || 600;
-    // Limiares físicos compatíveis com o TCC (para 600m: maxRise=7.0s, maxSettle=15.0s)
     const maxRise = Math.max(3.0, 0.01 * sp + 1.0);
     const maxSettle = Math.max(5.0, 0.02 * sp + 3.0);
 
     let score = 100.0;
 
-    // 1. Dedução de Erro Final
     if (payload.final_error !== undefined && payload.final_error !== null) {
       score -= Math.abs(payload.final_error) * 6.0;
     }
-
-    // 2. Dedução de Overshoot (tolerância de 5% para o carro)
     if (payload.overshoot > 5.0) {
       score -= (payload.overshoot - 5.0) * 1.5;
     }
-
-    // 3. Dedução de Tempo de Subida
     if (payload.rise_time !== null && payload.rise_time !== undefined) {
       if (payload.rise_time > maxRise) {
         score -= (payload.rise_time - maxRise) * 2.0;
@@ -779,8 +991,6 @@ window.UIManager = {
     } else {
       score -= 30.0;
     }
-
-    // 4. Dedução de Tempo de Acomodação
     if (payload.settling_time !== null && payload.settling_time !== undefined) {
       if (payload.settling_time > maxSettle) {
         score -= (payload.settling_time - maxSettle) * 2.5;
@@ -794,11 +1004,21 @@ window.UIManager = {
 
   showResultModal: function (payload) {
     this._modalPendingPayload = payload;
+    this.setSimulationStatus("settled");
+
     const modal = document.getElementById("result-modal");
     if (modal) {
+      // Preenche resumo de métricas no modal
+      const riseEl = document.getElementById("modal-stat-rise");
+      const overEl = document.getElementById("modal-stat-over");
+      const settleEl = document.getElementById("modal-stat-settle");
+
+      if (riseEl) riseEl.textContent = payload.rise_time ? `${payload.rise_time.toFixed(2)}s` : "--";
+      if (overEl) overEl.textContent = payload.overshoot !== undefined ? `${payload.overshoot.toFixed(1)}%` : "--";
+      if (settleEl) settleEl.textContent = payload.settling_time ? `${payload.settling_time.toFixed(2)}s` : "--";
+
       modal.style.display = "flex";
 
-      // Preenche o nome se já estiver logado
       const usernameInput = document.getElementById("modal-username");
       if (usernameInput) {
         if (window.SIM_STATE && window.SIM_STATE.currentUser) {
@@ -819,10 +1039,10 @@ window.UIManager = {
   },
 
   submitRunToBackend: async function (payload) {
-    const nextRunId = ((window.SIM_STATE && window.SIM_STATE.runHistory) ? window.SIM_STATE.runHistory.length : 0) + 1;
+    const nextRunId =
+      ((window.SIM_STATE && window.SIM_STATE.runHistory) ? window.SIM_STATE.runHistory.length : 0) + 1;
     payload.run_id = nextRunId;
 
-    // Busca a última rodada no histórico para o mesmo nível para fornecer a curva de comparação no PDF
     const prevRun = (window.SIM_STATE.runHistory || [])
       .slice()
       .reverse()
@@ -838,16 +1058,14 @@ window.UIManager = {
       const res = await fetch(`${API_BASE_URL}/api/v1/runs/report`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(payload)
       });
 
       if (!res.ok) throw new Error("Erro ao gerar relatório no backend.");
 
-      // Score calibrado retornado no cabeçalho pelo backend
       const serverScoreHeader = res.headers.get("X-Run-Score");
       const finalScore = serverScoreHeader ? parseFloat(serverScoreHeader) : localScore;
 
-      // Dispara o download automático do PDF sem descarregar a página
       const blob = await res.blob();
       const blobUrl = window.URL.createObjectURL(blob);
       const downloadLink = document.createElement("a");
@@ -858,12 +1076,11 @@ window.UIManager = {
       downloadLink.remove();
       window.URL.revokeObjectURL(blobUrl);
 
-      // Salva rodada no histórico do localStorage
       this.saveRunToStorage(payload, finalScore, nextRunId);
     } catch (err) {
       console.warn("Backend indisponível para gerar PDF:", err);
       alert(
-        "A simulação foi concluída e salva no seu histórico local! (O servidor de geração de PDF não respondeu neste momento).",
+        "A simulação foi concluída e salva no seu histórico local! (O servidor de geração de PDF não respondeu neste momento)."
       );
       this.saveRunToStorage(payload, localScore, nextRunId);
     }
@@ -871,5 +1088,5 @@ window.UIManager = {
 
   updateLeaderboardUI: function () {
     // Leaderboard desativado
-  },
+  }
 };
